@@ -1,0 +1,20 @@
+{
+  "directive": {
+    "header": {
+      "namespace": "Alexa.PowerController",
+      "name": "TurnOn",
+      "payloadVersion": "3",
+      "messageId": "test-002",
+      "correlationToken": "test-correlation-002"
+    },
+    "payload": {},
+    "endpoint": {
+      "scope": {
+        "type": "BearerToken",
+        "token": "dummy-token"
+      },
+      "endpointId": "regza-55z700x",
+      "cookie": {}
+    }
+  }
+}

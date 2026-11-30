@@ -1,0 +1,16 @@
+{
+  "directive": {
+    "header": {
+      "namespace": "Alexa.Discovery",
+      "name": "Discover",
+      "payloadVersion": "3",
+      "messageId": "test-001"
+    },
+    "payload": {
+      "scope": {
+        "type": "BearerToken",
+        "token": "dummy-token"
+      }
+    }
+  }
+}
