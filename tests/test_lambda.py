@@ -1,32 +1,257 @@
+
 import importlib.util
 import json
+import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('regza_lambda', ROOT / 'lambda' / 'lambda_function.py')
+
+spec = importlib.util.spec_from_file_location(
+    "regza_lambda",
+    ROOT / "lambda" / "lambda_function.py",
+)
+
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
+
 class TestLambda(unittest.TestCase):
+
+    def setUp(self):
+        env = patch.dict(
+            os.environ,
+            {"LWA_ALLOWED_USER_ID": "test-user"},
+        )
+        env.start()
+        self.addCleanup(env.stop)
+
+        auth = patch.object(
+            module,
+            "verify_lwa_token",
+            return_value="test-user",
+        )
+        self.auth = auth.start()
+        self.addCleanup(auth.stop)
+
+        gateway = patch.object(
+            module,
+            "send_regza_command",
+            return_value=True,
+        )
+        self.gateway = gateway.start()
+        self.addCleanup(gateway.stop)
+
+    def load_event(self, name):
+        return json.loads(
+            (ROOT / "tests" / (name + ".json"))
+            .read_text(encoding="utf-8")
+        )
+
     def invoke(self, name):
-        event = json.loads((ROOT / 'tests' / (name + '.json')).read_text())
-        return module.lambda_handler(event, None)
+        return module.lambda_handler(
+            self.load_event(name), None
+        )
+
+    def assert_error(self, result, error_type):
+        self.assertEqual(
+            result["event"]["header"]["name"],
+            "ErrorResponse",
+        )
+        self.assertEqual(
+            result["event"]["payload"]["type"],
+            error_type,
+        )
 
     def test_discover(self):
-        result = self.invoke('discover')['event']
-        self.assertEqual(result['header']['name'], 'Discover.Response')
-        self.assertEqual(result['payload']['endpoints'][0]['endpointId'], 'regza-55z700x')
+        result = self.invoke("discover")["event"]
 
-    def check_power(self, name, state, token):
+        self.assertEqual(
+            result["header"]["name"],
+            "Discover.Response",
+        )
+
+        endpoint = result["payload"]["endpoints"][0]
+
+        self.assertEqual(
+            endpoint["endpointId"],
+            "regza-55z700x",
+        )
+        self.assertEqual(
+            endpoint["friendlyName"],
+            "テレビ",
+        )
+
+        self.gateway.assert_not_called()
+
+    def check_power(self, name, state, token, action):
         result = self.invoke(name)
-        self.assertEqual(result['event']['header']['name'], 'Response')
-        self.assertEqual(result['event']['header']['correlationToken'], token)
-        self.assertEqual(result['event']['endpoint']['endpointId'], 'regza-55z700x')
-        self.assertEqual(result['context']['properties'][0]['value'], state)
+
+        self.assertEqual(
+            result["event"]["header"]["name"],
+            "Response",
+        )
+        self.assertEqual(
+            result["event"]["header"]["correlationToken"],
+            token,
+        )
+        self.assertEqual(
+            result["event"]["endpoint"]["endpointId"],
+            "regza-55z700x",
+        )
+        self.assertEqual(
+            result["context"]["properties"][0]["value"],
+            state,
+        )
+
+        self.gateway.assert_called_once_with(action)
 
     def test_power_on(self):
-        self.check_power('power_on', 'ON', 'test-correlation-002')
+        self.check_power(
+            "power_on",
+            "ON",
+            "test-correlation-002",
+            "power_on",
+        )
 
     def test_power_off(self):
-        self.check_power('power_off', 'OFF', 'test-correlation-003')
+        self.check_power(
+            "power_off",
+            "OFF",
+            "test-correlation-003",
+            "power_off",
+        )
+
+    def test_missing_token(self):
+        event = self.load_event("power_on")
+
+        directive = event["directive"]
+        directive["endpoint"].pop("scope", None)
+        directive["payload"].pop("scope", None)
+
+        self.auth.side_effect = ValueError(
+            "Missing access token"
+        )
+
+        result = module.lambda_handler(event, None)
+
+        self.assert_error(
+            result,
+            "INVALID_AUTHORIZATION_CREDENTIAL",
+        )
+
+        self.auth.assert_called_once_with(None)
+        self.gateway.assert_not_called()
+
+    def test_invalid_token(self):
+        self.auth.side_effect = HTTPError(
+            url="https://example.invalid/",
+            code=400,
+            msg="Bad Request",
+            hdrs=None,
+            fp=None,
+        )
+
+        result = self.invoke("power_on")
+
+        self.assert_error(
+            result,
+            "INVALID_AUTHORIZATION_CREDENTIAL",
+        )
+
+        self.gateway.assert_not_called()
+
+    def test_unauthorized_user(self):
+        self.auth.return_value = "unauthorized-user"
+
+        result = self.invoke("power_on")
+
+        self.assert_error(
+            result,
+            "INSUFFICIENT_PERMISSIONS",
+        )
+
+        self.gateway.assert_not_called()
+
+    def test_invalid_endpoint(self):
+        event = self.load_event("power_on")
+
+        event["directive"]["endpoint"]["endpointId"] = (
+            "invalid-endpoint"
+        )
+
+        result = module.lambda_handler(event, None)
+
+        self.assert_error(
+            result,
+            "NO_SUCH_ENDPOINT",
+        )
+
+        self.gateway.assert_not_called()
+
+    def test_unsupported_directive(self):
+        event = self.load_event("power_on")
+
+        event["directive"]["header"]["name"] = (
+            "UnknownCommand"
+        )
+
+        result = module.lambda_handler(event, None)
+
+        self.assert_error(
+            result,
+            "INVALID_DIRECTIVE",
+        )
+
+        self.gateway.assert_not_called()
+
+    def test_gateway_failure(self):
+        self.gateway.return_value = False
+
+        result = self.invoke("power_on")
+
+        self.assert_error(
+            result,
+            "ENDPOINT_UNREACHABLE",
+        )
+
+        self.gateway.assert_called_once_with("power_on")
+
+    def test_gateway_exception(self):
+        self.gateway.side_effect = URLError(
+            "Connection failed"
+        )
+
+        result = self.invoke("power_on")
+
+        self.assert_error(
+            result,
+            "ENDPOINT_UNREACHABLE",
+        )
+
+        self.gateway.assert_called_once_with("power_on")
+
+
+class TestNoRedirect(unittest.TestCase):
+
+    def test_redirect_blocked(self):
+        handler = module.NoRedirectHandler()
+
+        for code in (301, 302, 303, 307, 308):
+            with self.subTest(code=code):
+                result = handler.redirect_request(
+                    None,
+                    None,
+                    code,
+                    "Redirect",
+                    {},
+                    "https://example.invalid/",
+                )
+
+                self.assertIsNone(result)
+
+
+if __name__ == "__main__":
+    unittest.main()
