@@ -10,7 +10,7 @@ from urllib.request import (
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 
-VERSION = "0.3.0-dev.2"
+VERSION = "0.3.0-dev.3"
 ENDPOINT_ID = "regza-55z700x"
 DEVICE_NAME = "テレビ"
 SUBTITLE_INSTANCE = "REGZA.Subtitle"
@@ -251,6 +251,20 @@ def lambda_handler(event, context):
                                     },
                                     "capabilityResources": {
                                         "friendlyNames": [
+                                            {
+                                                "@type": "text",
+                                                "value": {
+                                                    "text": "文字表示",
+                                                    "locale": "ja-JP"
+                                                }
+                                            },
+                                            {
+                                                "@type": "text",
+                                                "value": {
+                                                    "text": "字幕切り替え",
+                                                    "locale": "ja-JP"
+                                                }
+                                            },
                                             {
                                                 "@type": "text",
                                                 "value": {

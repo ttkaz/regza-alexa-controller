@@ -373,7 +373,13 @@ class TestLambda(unittest.TestCase):
         self.assertEqual(cap["instance"], "REGZA.Subtitle")
         self.assertFalse(cap["properties"]["retrievable"])
         self.assertFalse(cap["properties"]["proactivelyReported"])
-        self.assertEqual(cap["capabilityResources"]["friendlyNames"][0]["value"]["text"], "字幕")
+        self.assertEqual(
+            cap["capabilityResources"]["friendlyNames"],
+            [
+                {"@type": "text", "value": {"text": name, "locale": "ja-JP"}}
+                for name in ("文字表示", "字幕切り替え", "字幕")
+            ],
+        )
         self.gateway.assert_not_called()
 
     def check_subtitle(self, name):
