@@ -35,11 +35,24 @@ def create_regza_gateway(config, token):
             return jsonify(status="invalid_request"), 400
 
         action = data.get("action")
+        steps = data.get("steps", 1)
 
-        if action not in ("power_on", "power_off"):
+        if action not in (
+            "power_on",
+            "power_off",
+            "volume_up",
+            "volume_down",
+            "subtitle",
+        ):
             return jsonify(
                 status="unsupported_action"
             ), 400
+
+        if type(steps) is not int or not 1 <= steps <= 20:
+            return jsonify(status="invalid_steps"), 400
+
+        if action in ("power_on", "power_off", "subtitle") and steps != 1:
+            return jsonify(status="invalid_steps"), 400
 
         # REGZA control
         controller = RegzaController(
@@ -49,20 +62,44 @@ def create_regza_gateway(config, token):
         )
 
         try:
-            result = controller.send_key(action)
+            # Single key control (power / subtitle)
+            if action in ("power_on", "power_off", "subtitle"):
+
+                if not controller.send_key(action):
+                    return jsonify(status="regza_error"), 502
+
+                return jsonify(
+                    status="ok",
+                    action=action,
+                ), 200
+
+            # Relative volume control
+            delta = (
+                steps if action == "volume_up"
+                else -steps
+            )
+
+            completed = controller.adjust_volume(delta)
+
+            if completed != steps:
+                return jsonify(
+                    status="regza_error",
+                    action=action,
+                    steps=steps,
+                    completed=completed,
+                ), 502
+
+            return jsonify(
+                status="ok",
+                action=action,
+                steps=steps,
+                completed=completed,
+            ), 200
 
         except requests.exceptions.Timeout:
             return jsonify(status="timeout"), 504
 
         except requests.exceptions.RequestException:
             return jsonify(status="connection_error"), 502
-
-        if not result:
-            return jsonify(status="regza_error"), 502
-
-        return jsonify(
-            status="ok",
-            action=action,
-        ), 200
 
     return bp

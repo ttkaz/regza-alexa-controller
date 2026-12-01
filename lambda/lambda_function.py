@@ -10,10 +10,11 @@ from urllib.request import (
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 
-VERSION = "0.2.0"
+VERSION = "0.3.0-dev.1"
 ENDPOINT_ID = "regza-55z700x"
 DEVICE_NAME = "テレビ"
-
+ALEXA_DEFAULT_VOLUME_STEPS = 10
+REGZA_DEFAULT_VOLUME_STEPS = 2
 
 class NoRedirectHandler(HTTPRedirectHandler):
 
@@ -101,12 +102,17 @@ def make_error(directive, error_type, message):
     return {"event": event}
 
 
-def send_regza_command(action):
+
+def send_regza_command(action, steps=None):
+
+    payload = {"action": action}
+
+    if steps is not None:
+        payload["steps"] = steps
+
     request = Request(
         os.environ["REGZA_GATEWAY_URL"],
-        data=json.dumps({
-            "action": action
-        }).encode("utf-8"),
+        data=json.dumps(payload).encode("utf-8"),
         headers={
             "Authorization": (
                 "Bearer " + os.environ["REGZA_GATEWAY_TOKEN"]
@@ -119,11 +125,20 @@ def send_regza_command(action):
     with http_opener.open(request, timeout=5) as response:
         result = json.load(response)
 
-        return (
+        success = (
             response.status == 200
             and result.get("status") == "ok"
             and result.get("action") == action
         )
+
+        if steps is not None:
+            success = (
+                success
+                and result.get("steps") == steps
+                and result.get("completed") == steps
+            )
+
+        return success
 
 
 def lambda_handler(event, context):
@@ -216,6 +231,11 @@ def lambda_handler(event, context):
                                         "proactivelyReported": False,
                                         "retrievable": False
                                     }
+                                },
+                                {
+                                    "type": "AlexaInterface",
+                                    "interface": "Alexa.StepSpeaker",
+                                    "version": "3"
                                 }
                             ]
                         }
@@ -290,6 +310,89 @@ def lambda_handler(event, context):
                     "payload": {}
                 }
             }
+
+    # Relative volume control
+    if namespace == "Alexa.StepSpeaker" and name == "AdjustVolume":
+
+        if directive["endpoint"]["endpointId"] != ENDPOINT_ID:
+            return make_error(
+                directive,
+                "NO_SUCH_ENDPOINT",
+                "Unknown endpoint"
+            )
+
+        delta = directive.get("payload", {}).get("volumeSteps")
+
+        if type(delta) is not int or not -20 <= delta <= 20:
+            return make_error(
+                directive,
+                "INVALID_VALUE",
+                "Invalid volume steps"
+            )
+
+        print(f"Volume adjustment requested: {delta:+d}")
+
+        if abs(delta) == ALEXA_DEFAULT_VOLUME_STEPS:
+            delta = (
+                REGZA_DEFAULT_VOLUME_STEPS
+                if delta > 0
+                else -REGZA_DEFAULT_VOLUME_STEPS
+            )
+
+        print(f"Volume adjustment applied: {delta:+d}")
+
+        if delta != 0:
+            action = (
+                "volume_up" if delta > 0
+                else "volume_down"
+            )
+
+            steps = abs(delta)
+
+            try:
+                success = send_regza_command(
+                    action, steps=steps
+                )
+
+            except Exception as exc:
+                print(
+                    "Gateway error: "
+                    f"{type(exc).__name__}"
+                )
+                success = False
+
+            if not success:
+                return make_error(
+                    directive,
+                    "ENDPOINT_UNREACHABLE",
+                    "REGZA volume control failed"
+                )
+
+            print(
+                f"REGZA command accepted: "
+                f"{action}, steps={steps}"
+            )
+
+        response_header = make_header(
+            "Alexa", "Response"
+        )
+
+        response_header["correlationToken"] = (
+            header["correlationToken"]
+        )
+
+        return {
+            "context": {
+                "properties": []
+            },
+            "event": {
+                "header": response_header,
+                "endpoint": {
+                    "endpointId": ENDPOINT_ID
+                },
+                "payload": {}
+            }
+        }
 
     # Unsupported directive
     error_header = make_header("Alexa", "ErrorResponse")

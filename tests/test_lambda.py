@@ -234,6 +234,127 @@ class TestLambda(unittest.TestCase):
         self.gateway.assert_called_once_with("power_on")
 
 
+    def make_volume_event(self, delta):
+        event = self.load_event("power_on")
+
+        directive = event["directive"]
+        directive["header"]["namespace"] = "Alexa.StepSpeaker"
+        directive["header"]["name"] = "AdjustVolume"
+        directive["payload"] = {
+            "volumeSteps": delta
+        }
+
+        return event
+
+    def test_discover_step_speaker(self):
+        result = self.invoke("discover")
+
+        capabilities = result["event"]["payload"][
+            "endpoints"
+        ][0]["capabilities"]
+
+        interfaces = [
+            item["interface"] for item in capabilities
+        ]
+
+        self.assertIn("Alexa.StepSpeaker", interfaces)
+
+    def test_volume_up(self):
+        event = self.make_volume_event(5)
+        result = module.lambda_handler(event, None)
+
+        self.assertEqual(
+            result["event"]["header"]["name"],
+            "Response",
+        )
+
+        self.gateway.assert_called_once_with(
+            "volume_up", steps=5
+        )
+
+    def test_volume_down(self):
+        event = self.make_volume_event(-3)
+        result = module.lambda_handler(event, None)
+
+        self.assertEqual(
+            result["event"]["header"]["name"],
+            "Response",
+        )
+
+        self.gateway.assert_called_once_with(
+            "volume_down", steps=3
+        )
+
+    def test_volume_zero(self):
+        event = self.make_volume_event(0)
+        result = module.lambda_handler(event, None)
+
+        self.assertEqual(
+            result["event"]["header"]["name"],
+            "Response",
+        )
+
+        self.gateway.assert_not_called()
+
+    def test_invalid_volume_steps(self):
+        for delta in (21, -21, 1.5, True, "5", None):
+            with self.subTest(delta=delta):
+                event = self.make_volume_event(delta)
+                result = module.lambda_handler(event, None)
+
+                self.assert_error(result, "INVALID_VALUE")
+                self.gateway.assert_not_called()
+
+    def test_volume_gateway_failure(self):
+        self.gateway.return_value = False
+
+        event = self.make_volume_event(5)
+        result = module.lambda_handler(event, None)
+
+        self.assert_error(result, "ENDPOINT_UNREACHABLE")
+
+        self.gateway.assert_called_once_with(
+            "volume_up", steps=5
+        )
+
+    def test_volume_invalid_endpoint(self):
+        event = self.make_volume_event(5)
+
+        event["directive"]["endpoint"]["endpointId"] = (
+            "invalid-endpoint"
+        )
+
+        result = module.lambda_handler(event, None)
+
+        self.assert_error(result, "NO_SUCH_ENDPOINT")
+        self.gateway.assert_not_called()
+
+    def test_default_volume_up(self):
+        event = self.make_volume_event(10)
+        result = module.lambda_handler(event, None)
+
+        self.assertEqual(
+            result["event"]["header"]["name"],
+            "Response",
+        )
+
+        self.gateway.assert_called_once_with(
+            "volume_up", steps=2
+        )
+
+    def test_default_volume_down(self):
+        event = self.make_volume_event(-10)
+        result = module.lambda_handler(event, None)
+
+        self.assertEqual(
+            result["event"]["header"]["name"],
+            "Response",
+        )
+
+        self.gateway.assert_called_once_with(
+            "volume_down", steps=2
+        )
+
 class TestNoRedirect(unittest.TestCase):
 
     def test_redirect_blocked(self):
