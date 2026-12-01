@@ -355,6 +355,77 @@ class TestLambda(unittest.TestCase):
             "volume_down", steps=2
         )
 
+    def make_subtitle_event(self, name):
+        event = self.load_event("power_on")
+        directive = event["directive"]
+        directive["header"].update(
+            namespace="Alexa.ToggleController",
+            name=name,
+            instance="REGZA.Subtitle",
+        )
+        directive["payload"] = {}
+        return event
+
+    def test_discover_subtitle(self):
+        result = self.invoke("discover")
+        capabilities = result["event"]["payload"]["endpoints"][0]["capabilities"]
+        cap = next(c for c in capabilities if c["interface"] == "Alexa.ToggleController")
+        self.assertEqual(cap["instance"], "REGZA.Subtitle")
+        self.assertFalse(cap["properties"]["retrievable"])
+        self.assertFalse(cap["properties"]["proactivelyReported"])
+        self.assertEqual(cap["capabilityResources"]["friendlyNames"][0]["value"]["text"], "字幕")
+        self.gateway.assert_not_called()
+
+    def check_subtitle(self, name):
+        event = self.make_subtitle_event(name)
+        result = module.lambda_handler(event, None)
+        self.assertEqual(result["event"]["header"]["name"], "Response")
+        self.assertEqual(result["event"]["header"]["correlationToken"], event["directive"]["header"]["correlationToken"])
+        self.assertEqual(result["event"]["endpoint"]["endpointId"], module.ENDPOINT_ID)
+        self.assertEqual(result["context"]["properties"], [])
+        self.gateway.assert_called_once_with("subtitle")
+
+    def test_subtitle_on(self):
+        self.check_subtitle("TurnOn")
+
+    def test_subtitle_off(self):
+        self.check_subtitle("TurnOff")
+
+    def test_subtitle_repeated(self):
+        event = self.make_subtitle_event("TurnOn")
+        for _ in range(2):
+            result = module.lambda_handler(event, None)
+            self.assertEqual(result["event"]["header"]["name"], "Response")
+        self.assertEqual(self.gateway.call_count, 2)
+
+    def test_subtitle_invalid_instance(self):
+        event = self.make_subtitle_event("TurnOn")
+        event["directive"]["header"]["instance"] = "unknown"
+        self.assert_error(module.lambda_handler(event, None), "INVALID_DIRECTIVE")
+        self.gateway.assert_not_called()
+
+    def test_subtitle_invalid_endpoint(self):
+        event = self.make_subtitle_event("TurnOff")
+        event["directive"]["endpoint"]["endpointId"] = "unknown"
+        self.assert_error(module.lambda_handler(event, None), "NO_SUCH_ENDPOINT")
+        self.gateway.assert_not_called()
+
+    def test_subtitle_gateway_failure(self):
+        self.gateway.return_value = False
+        self.assert_error(module.lambda_handler(self.make_subtitle_event("TurnOn"), None), "ENDPOINT_UNREACHABLE")
+        self.gateway.assert_called_once_with("subtitle")
+
+    def test_subtitle_gateway_exception(self):
+        self.gateway.side_effect = URLError("Connection failed")
+        self.assert_error(module.lambda_handler(self.make_subtitle_event("TurnOff"), None), "ENDPOINT_UNREACHABLE")
+        self.gateway.assert_called_once_with("subtitle")
+
+    def test_subtitle_unauthorized(self):
+        self.auth.return_value = "unauthorized-user"
+        self.assert_error(module.lambda_handler(self.make_subtitle_event("TurnOn"), None), "INSUFFICIENT_PERMISSIONS")
+        self.gateway.assert_not_called()
+
+
 class TestNoRedirect(unittest.TestCase):
 
     def test_redirect_blocked(self):

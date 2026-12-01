@@ -10,9 +10,10 @@ from urllib.request import (
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 
-VERSION = "0.3.0-dev.1"
+VERSION = "0.3.0-dev.2"
 ENDPOINT_ID = "regza-55z700x"
 DEVICE_NAME = "テレビ"
+SUBTITLE_INSTANCE = "REGZA.Subtitle"
 ALEXA_DEFAULT_VOLUME_STEPS = 10
 REGZA_DEFAULT_VOLUME_STEPS = 2
 
@@ -236,6 +237,29 @@ def lambda_handler(event, context):
                                     "type": "AlexaInterface",
                                     "interface": "Alexa.StepSpeaker",
                                     "version": "3"
+                                },
+                                {
+                                    "type": "AlexaInterface",
+                                    "interface": "Alexa.ToggleController",
+                                    "instance": SUBTITLE_INSTANCE,
+                                    "version": "3",
+                                    "properties": {
+                                        "supported": [{"name": "toggleState"}],
+                                        "proactivelyReported": False,
+                                        "retrievable": False,
+                                        "nonControllable": False
+                                    },
+                                    "capabilityResources": {
+                                        "friendlyNames": [
+                                            {
+                                                "@type": "text",
+                                                "value": {
+                                                    "text": "字幕",
+                                                    "locale": "ja-JP"
+                                                }
+                                            }
+                                        ]
+                                    }
                                 }
                             ]
                         }
@@ -390,6 +414,44 @@ def lambda_handler(event, context):
                 "endpoint": {
                     "endpointId": ENDPOINT_ID
                 },
+                "payload": {}
+            }
+        }
+
+    # Subtitle control: both requested states send one cycle key.
+    # Actual subtitle state is unknown; do not report a guessed state.
+    if namespace == "Alexa.ToggleController" and name in ("TurnOn", "TurnOff"):
+        if directive["endpoint"]["endpointId"] != ENDPOINT_ID:
+            return make_error(
+                directive, "NO_SUCH_ENDPOINT", "Unknown endpoint"
+            )
+
+        if header.get("instance") != SUBTITLE_INSTANCE:
+            return make_error(
+                directive, "INVALID_DIRECTIVE", "Unknown toggle instance"
+            )
+
+        try:
+            success = send_regza_command("subtitle")
+        except Exception as exc:
+            print(f"Gateway error: {type(exc).__name__}")
+            success = False
+
+        if not success:
+            return make_error(
+                directive, "ENDPOINT_UNREACHABLE",
+                "REGZA subtitle control failed"
+            )
+
+        print("REGZA command accepted: subtitle")
+        response_header = make_header("Alexa", "Response")
+        response_header["correlationToken"] = header["correlationToken"]
+
+        return {
+            "context": {"properties": []},
+            "event": {
+                "header": response_header,
+                "endpoint": {"endpointId": ENDPOINT_ID},
                 "payload": {}
             }
         }
