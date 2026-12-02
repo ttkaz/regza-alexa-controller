@@ -7,6 +7,18 @@ import requests
 from regza_control import RegzaController
 
 
+CHANNEL_KEYS = {f"channel_{i}": str(i) for i in range(1, 13)}
+SINGLE_KEYS = {
+    "power_on": "power_on",
+    "power_off": "power_off",
+    "subtitle": "subtitle",
+    "channel_up": "channel_up",
+    "channel_down": "channel_down",
+    **CHANNEL_KEYS,
+}
+VOLUME_ACTIONS = ("volume_up", "volume_down")
+
+
 def create_regza_gateway(config, token):
 
     if not isinstance(token, str) or not token:
@@ -37,12 +49,8 @@ def create_regza_gateway(config, token):
         action = data.get("action")
         steps = data.get("steps", 1)
 
-        if action not in (
-            "power_on",
-            "power_off",
-            "volume_up",
-            "volume_down",
-            "subtitle",
+        if not isinstance(action, str) or (
+            action not in SINGLE_KEYS and action not in VOLUME_ACTIONS
         ):
             return jsonify(
                 status="unsupported_action"
@@ -51,7 +59,7 @@ def create_regza_gateway(config, token):
         if type(steps) is not int or not 1 <= steps <= 20:
             return jsonify(status="invalid_steps"), 400
 
-        if action in ("power_on", "power_off", "subtitle") and steps != 1:
+        if action in SINGLE_KEYS and steps != 1:
             return jsonify(status="invalid_steps"), 400
 
         # REGZA control
@@ -62,10 +70,10 @@ def create_regza_gateway(config, token):
         )
 
         try:
-            # Single key control (power / subtitle)
-            if action in ("power_on", "power_off", "subtitle"):
+            # Single key control (power / subtitle / channel)
+            if action in SINGLE_KEYS:
 
-                if not controller.send_key(action):
+                if not controller.send_key(SINGLE_KEYS[action]):
                     return jsonify(status="regza_error"), 502
 
                 return jsonify(

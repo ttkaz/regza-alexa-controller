@@ -432,6 +432,95 @@ class TestLambda(unittest.TestCase):
         self.gateway.assert_not_called()
 
 
+    def make_channel_event(self, name, payload):
+        event = self.load_event("power_on")
+        directive = event["directive"]
+        directive["header"].update(namespace="Alexa.ChannelController", name=name)
+        directive["payload"] = payload
+        return event
+
+    def test_discover_channel_controller(self):
+        caps = self.invoke("discover")["event"]["payload"]["endpoints"][0]["capabilities"]
+        cap = next(c for c in caps if c["interface"] == "Alexa.ChannelController")
+        self.assertEqual(cap["version"], "3")
+        self.assertEqual(cap["properties"], {
+            "supported": [{"name": "channel"}],
+            "proactivelyReported": False, "retrievable": False,
+        })
+        self.gateway.assert_not_called()
+
+    def check_channel(self, name, payload, action):
+        self.gateway.reset_mock()
+        event = self.make_channel_event(name, payload)
+        result = module.lambda_handler(event, None)
+        self.assertEqual(result["event"]["header"]["name"], "Response")
+        self.assertEqual(result["event"]["header"]["correlationToken"], event["directive"]["header"]["correlationToken"])
+        self.assertEqual(result["event"]["endpoint"]["endpointId"], module.ENDPOINT_ID)
+        self.assertEqual(result["context"]["properties"], [])
+        self.gateway.assert_called_once_with(action)
+
+    def test_channel_numbers(self):
+        for i in range(1, 13):
+            with self.subTest(number=i):
+                self.check_channel("ChangeChannel", {"channel": {"number": str(i)}}, f"channel_{i}")
+
+    def test_channel_up(self):
+        self.check_channel("SkipChannels", {"channelCount": 1}, "channel_up")
+
+    def test_channel_down(self):
+        self.check_channel("SkipChannels", {"channelCount": -1}, "channel_down")
+
+    def test_channel_invalid_number(self):
+        for number in (None, "0", "13", "101", "04", 4, True, [], {}):
+            with self.subTest(number=number):
+                event = self.make_channel_event("ChangeChannel", {"channel": {"number": number}})
+                self.assert_error(module.lambda_handler(event, None), "INVALID_VALUE")
+                self.gateway.assert_not_called()
+
+    def test_channel_name_only(self):
+        event = self.make_channel_event("ChangeChannel", {"channelMetadata": {"name": "NHK"}})
+        self.assert_error(module.lambda_handler(event, None), "INVALID_VALUE")
+        self.gateway.assert_not_called()
+
+    def test_channel_invalid_payload(self):
+        for payload in (None, [], {}, {"channel": []}):
+            with self.subTest(payload=payload):
+                event = self.make_channel_event("ChangeChannel", payload)
+                self.assert_error(module.lambda_handler(event, None), "INVALID_VALUE")
+                self.gateway.assert_not_called()
+
+    def test_channel_invalid_count(self):
+        for count in (None, 0, 2, -2, True, "1", 1.0):
+            with self.subTest(count=count):
+                event = self.make_channel_event("SkipChannels", {"channelCount": count})
+                self.assert_error(module.lambda_handler(event, None), "INVALID_VALUE")
+                self.gateway.assert_not_called()
+
+    def test_channel_invalid_endpoint(self):
+        event = self.make_channel_event("SkipChannels", {"channelCount": 1})
+        event["directive"]["endpoint"]["endpointId"] = "unknown"
+        self.assert_error(module.lambda_handler(event, None), "NO_SUCH_ENDPOINT")
+        self.gateway.assert_not_called()
+
+    def test_channel_gateway_failure(self):
+        self.gateway.return_value = False
+        event = self.make_channel_event("ChangeChannel", {"channel": {"number": "4"}})
+        self.assert_error(module.lambda_handler(event, None), "ENDPOINT_UNREACHABLE")
+        self.gateway.assert_called_once_with("channel_4")
+
+    def test_channel_gateway_exception(self):
+        self.gateway.side_effect = URLError("Connection failed")
+        event = self.make_channel_event("SkipChannels", {"channelCount": -1})
+        self.assert_error(module.lambda_handler(event, None), "ENDPOINT_UNREACHABLE")
+        self.gateway.assert_called_once_with("channel_down")
+
+    def test_channel_unauthorized(self):
+        self.auth.return_value = "unauthorized-user"
+        event = self.make_channel_event("SkipChannels", {"channelCount": 1})
+        self.assert_error(module.lambda_handler(event, None), "INSUFFICIENT_PERMISSIONS")
+        self.gateway.assert_not_called()
+
+
 class TestNoRedirect(unittest.TestCase):
 
     def test_redirect_blocked(self):

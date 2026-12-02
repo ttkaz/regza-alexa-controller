@@ -25,6 +25,25 @@ REMOTE_KEYS_CONFIRMED = {
     "channel_up": "40BF1B",
     "channel_down": "40BF1F",
 
+    # Numeric keys
+    "1": "40BF01",
+    "2": "40BF02",
+    "3": "40BF03",
+    "4": "40BF04",
+    "5": "40BF05",
+    "6": "40BF06",
+    "7": "40BF07",
+    "8": "40BF08",
+    "9": "40BF09",
+    "10": "40BF0A",
+    "11": "40BF0B",
+    "12": "40BF0C",
+
+    # Broadcast selection (CS: contract confirmation screen observed)
+    "terrestrial": "40BF7A",
+    "bs": "40BF7C",
+    "cs": "40BF7D",
+
     # Color buttons
     "blue": "40BF73",
     "red": "40BF74",
@@ -47,9 +66,6 @@ REMOTE_KEYS_CANDIDATE = {
 
     # Broadcast / input
     "input": "40BF0F",
-    "terrestrial": "40BF7A",
-    "bs": "40BF7C",
-    "cs": "40BF7D",
     "epg": "40BF6E",
 
     # Playback / recording
@@ -76,20 +92,6 @@ REMOTE_KEYS_CANDIDATE = {
     "hdmi2": "40BE38",
     "hdmi3": "40BE39",
     "hdmi4": "40BE3A",
-
-    # Numeric keys
-    "1": "40BF01",
-    "2": "40BF02",
-    "3": "40BF03",
-    "4": "40BF04",
-    "5": "40BF05",
-    "6": "40BF06",
-    "7": "40BF07",
-    "8": "40BF08",
-    "9": "40BF09",
-    "10": "40BF0A",
-    "11": "40BF0B",
-    "12": "40BF0C",
 }
 
 REMOTE_KEYS = {

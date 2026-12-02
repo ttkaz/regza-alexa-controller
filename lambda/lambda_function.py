@@ -10,10 +10,11 @@ from urllib.request import (
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 
-VERSION = "0.3.0-dev.3"
+VERSION = "0.3.0-dev.4"
 ENDPOINT_ID = "regza-55z700x"
 DEVICE_NAME = "テレビ"
 SUBTITLE_INSTANCE = "REGZA.Subtitle"
+CHANNEL_NUMBERS = frozenset(str(i) for i in range(1, 13))
 ALEXA_DEFAULT_VOLUME_STEPS = 10
 REGZA_DEFAULT_VOLUME_STEPS = 2
 
@@ -240,6 +241,16 @@ def lambda_handler(event, context):
                                 },
                                 {
                                     "type": "AlexaInterface",
+                                    "interface": "Alexa.ChannelController",
+                                    "version": "3",
+                                    "properties": {
+                                        "supported": [{"name": "channel"}],
+                                        "proactivelyReported": False,
+                                        "retrievable": False
+                                    }
+                                },
+                                {
+                                    "type": "AlexaInterface",
                                     "interface": "Alexa.ToggleController",
                                     "instance": SUBTITLE_INSTANCE,
                                     "version": "3",
@@ -461,6 +472,62 @@ def lambda_handler(event, context):
         response_header = make_header("Alexa", "Response")
         response_header["correlationToken"] = header["correlationToken"]
 
+        return {
+            "context": {"properties": []},
+            "event": {
+                "header": response_header,
+                "endpoint": {"endpointId": ENDPOINT_ID},
+                "payload": {}
+            }
+        }
+
+    # Channel control: numeric preset or one relative key press.
+    if namespace == "Alexa.ChannelController" and name in (
+        "ChangeChannel", "SkipChannels"
+    ):
+        if directive.get("endpoint", {}).get("endpointId") != ENDPOINT_ID:
+            return make_error(
+                directive, "NO_SUCH_ENDPOINT", "Unknown endpoint"
+            )
+
+        payload = directive.get("payload", {})
+        if not isinstance(payload, dict):
+            return make_error(
+                directive, "INVALID_VALUE", "Invalid channel payload"
+            )
+
+        if name == "ChangeChannel":
+            channel = payload.get("channel")
+            number = channel.get("number") if isinstance(channel, dict) else None
+            if not isinstance(number, str) or number not in CHANNEL_NUMBERS:
+                return make_error(
+                    directive, "INVALID_VALUE", "Unsupported channel number"
+                )
+            action = f"channel_{number}"
+        else:
+            count = payload.get("channelCount")
+            if type(count) is not int or count not in (-1, 1):
+                return make_error(
+                    directive, "INVALID_VALUE", "Invalid channel count"
+                )
+            action = "channel_up" if count == 1 else "channel_down"
+
+        try:
+            success = send_regza_command(action)
+        except Exception as exc:
+            print(f"Gateway error: {type(exc).__name__}")
+            success = False
+
+        if not success:
+            return make_error(
+                directive, "ENDPOINT_UNREACHABLE", "REGZA channel control failed"
+            )
+
+        print(f"REGZA command accepted: {action}")
+        response_header = make_header("Alexa", "Response")
+        response_header["correlationToken"] = header["correlationToken"]
+
+        # Key acceptance is not proof of the resulting channel state.
         return {
             "context": {"properties": []},
             "event": {
