@@ -10,7 +10,7 @@ from urllib.request import (
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 
-VERSION = "0.3.0-dev.4"
+VERSION = "0.3.0"
 ENDPOINT_ID = "regza-55z700x"
 DEVICE_NAME = "テレビ"
 SUBTITLE_INSTANCE = "REGZA.Subtitle"

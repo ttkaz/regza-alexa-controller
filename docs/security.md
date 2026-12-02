@@ -3,7 +3,7 @@
 ## 実装済み
 
 - Alexa トリガーを対象スキルに制限。Lambda で LWA tokeninfo、Client ID、許可ユーザー ID を検証し、失敗時は操作しない。
-- Lambda–ngrok 間 HTTPS、Flask で共有 Bearer Token を定時間比較。許可操作は power_on/off のみ。
+- Lambda–ngrok 間 HTTPS、Flask で共有 Bearer Token を定時間比較。許可操作は電源、音量、字幕、チャンネル番号1〜12・上下に限定。
 - Lambda の LWA・ゲートウェイ HTTP リダイレクト禁止。REGZA 通信もリダイレクトを許可しない。
 - REGZA HTTP Digest 認証。テレビの API は直接外部公開しない。
 - 認証情報は Lambda 環境変数とアプリ外の TOML に分離する。実値・実 URL を公開リポジトリに含めない。
@@ -34,3 +34,5 @@
 - プライバシーポリシー・コンプライアンス回答と実装の整合性、限定ベータ期限後の扱いを確認する。
 
 静的公開問題は既存 LINE Bot 側の独立した修正として管理する。公開リポジトリには実際の認証情報や自宅環境の識別情報を記載しない。
+
+- 2026-12-01 に AWS ルート MFA を登録。ルートでの開発操作から最小権限の開発用認証への移行は未実施。
